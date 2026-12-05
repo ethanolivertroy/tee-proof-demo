@@ -59,11 +59,16 @@ function claimAsserted(claims: Record<string, unknown>, name: string, sources: r
   assert(claim.status === 'asserted' && typeof claim.source === 'string' && sources.includes(claim.source), `Phala upstream claim is not acceptable: ${name}`)
 }
 
+/** ACI §8.3 renamed `gpu_attested` to `no_unattested_accelerators`; gateways before the rename send only the old name. */
+function acceleratorClaimName(claims: Record<string, unknown>): string {
+  return Object.hasOwn(claims, 'no_unattested_accelerators') || !Object.hasOwn(claims, 'gpu_attested') ? 'no_unattested_accelerators' : 'gpu_attested'
+}
+
 /**
  * §9.2 checks 1-3 and the §9.3 check 6 window: the fetched record hashes to
  * the cited id, is `aci/1`, carries evidence that hashes to its digest, was
  * produced by the pinned verifier over an HTTPS origin it TLS-pinned, asserts
- * the hardware and GPU claims this policy demands, and covers `served_at`.
+ * the hardware and accelerator claims this policy demands, and covers `served_at`.
  * The deep audit (§9.2 check 4) is out of scope for this demo: the upstream
  * NEAR-style evidence is left for the pinned verifier.
  */
@@ -79,7 +84,7 @@ export function auditSession(record: unknown, sessionId: string, servedAt: numbe
     && typeof binding.spki_sha256 === 'string' && /^[0-9a-f]{64}$/.test(binding.spki_sha256)), 'Phala session is not TLS-pinned to its upstream origin')
   assert(isRecord(session.claims), 'Phala upstream claims are missing')
   claimAsserted(session.claims, 'tee_attested', ['hardware_proven'])
-  claimAsserted(session.claims, 'gpu_attested', ['verifier_derived'])
+  claimAsserted(session.claims, acceleratorClaimName(session.claims), ['hardware_proven', 'verifier_derived'])
   claimAsserted(session.claims, 'tcb_up_to_date', ['hardware_proven', 'verifier_derived'])
   assert(Number.isSafeInteger(session.established_at) && Number.isSafeInteger(session.expires_at), 'Phala session validity window is invalid')
   assert(servedAt >= session.established_at && servedAt <= session.expires_at, 'Phala receipt was served outside the session validity window')

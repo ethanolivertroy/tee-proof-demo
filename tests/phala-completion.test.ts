@@ -110,6 +110,23 @@ describe('auditSession', () => {
     expect(auditSession(record, id, SERVED_AT, POLICY)).toBe(record)
   })
 
+  const withAcceleratorClaims = (claims: Record<string, JcsValue>) => {
+    const { gpu_attested: _, ...rest } = record.claims as Record<string, JcsValue>
+    return sessionRecord({ claims: { ...rest, ...claims } })
+  }
+  const accepted: Array<[string, Record<string, JcsValue>]> = [
+    ['the renamed accelerator claim from boot-time GPU attestation', { no_unattested_accelerators: { status: 'asserted', source: 'hardware_proven' } }],
+    ['the renamed accelerator claim from a verifier verdict', { no_unattested_accelerators: { status: 'asserted', source: 'verifier_derived' } }],
+    ['the pre-rename GPU claim from boot-time GPU attestation', { gpu_attested: { status: 'asserted', source: 'hardware_proven' } }],
+    ['both names asserted', { no_unattested_accelerators: { status: 'asserted', source: 'hardware_proven' }, gpu_attested: { status: 'asserted', source: 'hardware_proven' } }],
+  ]
+  for (const [label, claims] of accepted) {
+    it(`accepts ${label}`, () => {
+      const mutated = withAcceleratorClaims(claims)
+      expect(auditSession(mutated, computeSessionId(mutated), SERVED_AT, POLICY)).toBe(mutated)
+    })
+  }
+
   it('refuses a record that does not hash to the cited id', () => {
     expect(() => auditSession(sessionRecord({ upstream_name: 'phala-24' }), id, SERVED_AT, POLICY)).toThrow('content hash mismatch')
     expect(() => auditSession(record, 'ab'.repeat(32), SERVED_AT, POLICY)).toThrow('content hash mismatch')
@@ -123,6 +140,10 @@ describe('auditSession', () => {
     ['a channel binding of an unenforceable type', { channel_binding: [{ type: 'e2ee_public_key_sha256', origin: 'https://gpt-oss-20b.use1.phala.com', spki_sha256: '1e'.repeat(32) }] }, 'not TLS-pinned'],
     ['a TEE claim that is only provider-asserted', { claims: { ...(record.claims as object), tee_attested: { status: 'asserted', source: 'provider_asserted' } } }, 'not acceptable: tee_attested'],
     ['a GPU claim that is unknown', { claims: { ...(record.claims as object), gpu_attested: { status: 'unknown' } } }, 'not acceptable: gpu_attested'],
+    ['a GPU claim that is only provider-asserted', { claims: { ...(record.claims as object), gpu_attested: { status: 'asserted', source: 'provider_asserted' } } }, 'not acceptable: gpu_attested'],
+    ['an unknown accelerator claim beside an asserted GPU claim', { claims: { ...(record.claims as object), no_unattested_accelerators: { status: 'unknown' } } }, 'not acceptable: no_unattested_accelerators'],
+    ['a refuted accelerator claim', { claims: { ...(record.claims as object), no_unattested_accelerators: { status: 'refuted', source: 'hardware_proven' } } }, 'not acceptable: no_unattested_accelerators'],
+    ['a missing accelerator claim', { claims: Object.fromEntries(Object.entries(record.claims as object).filter(([name]) => name !== 'gpu_attested')) }, 'claim is missing: no_unattested_accelerators'],
     ['a refuted TCB claim', { claims: { ...(record.claims as object), tcb_up_to_date: { status: 'refuted', source: 'hardware_proven' } } }, 'not acceptable: tcb_up_to_date'],
     ['a missing TCB claim', { claims: Object.fromEntries(Object.entries(record.claims as object).filter(([name]) => name !== 'tcb_up_to_date')) }, 'claim is missing: tcb_up_to_date'],
     ['a receipt served before the session', {}, 'outside the session validity window', SERVED_AT - 301],
